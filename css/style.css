@@ -319,6 +319,8 @@ code { font-family: var(--mono); font-size: 0.85em; color: var(--accent); }
 .lg-solid { fill: var(--fg); }
 .lg-ring { fill: none; stroke: var(--fg); stroke-width: 1.1; }
 .lg-dash { fill: none; stroke: var(--fg); stroke-width: 1.1; stroke-dasharray: 2 2; }
+.lg-fade-a { stop-color: var(--fg); stop-opacity: 1; }
+.lg-fade-z { stop-color: var(--fg); stop-opacity: 0.05; }
 
 .controls { position: fixed; right: 20px; bottom: calc(64px + var(--safe-b)); z-index: 20; display: flex; flex-direction: column; gap: 8px; }
 

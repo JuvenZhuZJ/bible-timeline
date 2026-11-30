@@ -35,6 +35,22 @@
 
   // a year worked out from Bible ages, or one the history sources give, needs no "c."
   const SURE_Q = (q) => q === "derived" || q === "history";
+  /* An end whose year is estimated or assumed fades out, so a lifespan does not look surer (or longer)
+     than it is. A living member's open end is not faded: their line runs truly to the present. */
+  const FADE_AT = 0.4, FADE_TO = 0.08;   // the fade covers 40% of the lifespan from each unsure end
+  const fadeEnds = (c) => [!SURE_Q(c.q[0]), !SURE_Q(c.q[1]) && !c.living];
+  const fadeStops = (c) => {
+    const [b, d] = fadeEnds(c);
+    return [[0, b ? FADE_TO : 1], [b ? FADE_AT : 0, 1], [d ? 1 - FADE_AT : 1, 1], [1, d ? FADE_TO : 1]];
+  };
+  // a horizontal gradient for one lifespan, in the drawing's own units (a flat line has no height,
+  // so a gradient sized to the line itself would not draw)
+  function fadeGrad(parent, id, c, color) {
+    const gr = el("linearGradient", { id, gradientUnits: "userSpaceOnUse", x1: 0, x2: 1, y1: 0, y2: 0 }, parent);
+    fadeStops(c).forEach(([o, a]) => el("stop", { offset: o, style: `stop-color:${color};stop-opacity:${a}` }, gr));
+    return gr;
+  }
+  const fadeTo = (gr, x1, x2) => { gr.setAttribute("x1", x1); gr.setAttribute("x2", Math.max(x2, x1 + 1)); };
   function fmtRange(c) {
     const ca = T("c.", null, "c. ");
     const pb = SURE_Q(c.q[0]) ? "" : ca;
@@ -291,6 +307,8 @@
   const spanHl = el("line", { class: "span-hl", stroke: "var(--accent)" }, g.main);
   // the selected person's lifespan, drawn whole above the names so other people's names never break it
   const selLife = el("path", { class: "life is-hover life-sel" }, g.lifeSel);
+  const lifeDefs = el("defs", {}, g.life);
+  let selGrad = null, selGradC = null;
 
   const evEls = EVENTS.map((ev) => {
     const t = A(ev.year);
@@ -321,6 +339,10 @@
   function buildDot(d) {
     const c = d.c;
     d.life = el("path", { class: "life" + (c.q[1] === "assumed" ? " q-assumed" : "") }, g.life);
+    if (fadeEnds(c).some(Boolean)) {
+      d.grad = fadeGrad(lifeDefs, "lf" + lifeDefs.childElementCount, c, "var(--fg)");
+      d.life.style.stroke = `url(#${d.grad.id})`;
+    }
     const node = el("g", {
       class: `dot tier-${c.tier} q-${c.q[0]}${c.line ? " on-line" : ""}${c.hist ? " hist" : ""}`, tabindex: "0", role: "button",
       "aria-label": `${c.name}, ${fmtRange(c)}`,
@@ -564,6 +586,13 @@
           const s = Math.min(d.xb + d.gap, d.xd), e = d.xd;
           d.life.setAttribute("d", "");
           selLife.classList.toggle("q-assumed", d.c.q[1] === "assumed");   // keep a dashed (assumed) end dashed
+          if (selGradC !== d.c) {   // the gold line fades at the same unsure ends
+            if (selGrad) selGrad.remove();
+            selGradC = d.c;
+            selGrad = fadeEnds(d.c).some(Boolean) ? fadeGrad(lifeDefs, "lfsel", d.c, "var(--accent)") : null;
+            selLife.style.stroke = selGrad ? "url(#lfsel)" : "";
+          }
+          if (selGrad) fadeTo(selGrad, d.xb, d.xd);
           selLife.setAttribute("d", e - s > 0.5 ? `M${s},${d.y}H${e}` : "");
           for (const o of ds) if (o !== d && o.xb + o.gap - 3 > s && o.xb - 8 < e) o.node.classList.add("under-sel");
           continue;
@@ -575,6 +604,7 @@
           segs = segs.flatMap(([s, e]) => (b <= s || a >= e) ? [[s, e]] : [[s, a], [b, e]].filter(([p, q]) => q - p > 0.5));
         }
         d.life.setAttribute("d", segs.map(([s, e]) => `M${s},${d.y}H${e}`).join(""));
+        if (d.grad) fadeTo(d.grad, d.xb, d.xd);
       }
     }
   }
@@ -632,7 +662,12 @@
       if (active) {
         for (const x of [xb, xd]) el("line", { class: "conn", x1: x, x2: x, y1: L.lineY + 3, y2: y, stroke: o.color }, grp);
       }
-      el("line", { class: "track-line" + (c.assumed ? " q-assumed" : ""), x1: xb, x2: xd, y1: y, y2: y, stroke: o.color }, grp);
+      let tStroke = o.color;
+      if (fadeEnds(c).some(Boolean)) {
+        fadeTo(fadeGrad(grp, "tf" + i, c, o.color), xb, xd);
+        tStroke = `url(#tf${i})`;
+      }
+      el("line", { class: "track-line" + (c.assumed ? " q-assumed" : ""), x1: xb, x2: xd, y1: y, y2: y, stroke: tStroke }, grp);
       el("circle", { class: "track-end", cx: xb, cy: y, r: 3.5, stroke: o.color }, grp);
       el("circle", { class: "track-end", cx: xd, cy: y, r: 3.5, stroke: o.color }, grp);
 
@@ -1436,7 +1471,14 @@
     const a = c.tb, b = Math.max(c.td, c.tb + 1), w = 300, pad = 12;
     const mx = (t) => pad + ((t - a) / (b - a)) * (w - pad * 2);
     let s = `<svg class="mini-tl" viewBox="0 0 ${w} 44" preserveAspectRatio="none" aria-hidden="true">`;
-    s += `<line x1="${pad}" x2="${w - pad}" y1="16" y2="16" stroke="var(--wc)" stroke-width="1.5"${c.assumed ? ' stroke-dasharray="4 3"' : ""}/>`;
+    let stroke = "var(--wc)";
+    if (fadeEnds(c).some(Boolean)) {   // fades at an estimated or assumed end, like the timeline
+      const gid = "mtf-" + String(c.id).replace(/[^\w-]/g, "_");
+      s += `<defs><linearGradient id="${gid}" gradientUnits="userSpaceOnUse" x1="${pad}" x2="${w - pad}" y1="0" y2="0">`
+        + fadeStops(c).map(([o, a]) => `<stop offset="${o}" style="stop-color:var(--wc);stop-opacity:${a}"/>`).join("") + `</linearGradient></defs>`;
+      stroke = `url(#${gid})`;
+    }
+    s += `<line x1="${pad}" x2="${w - pad}" y1="16" y2="16" stroke="${stroke}" stroke-width="1.5"${c.assumed ? ' stroke-dasharray="4 3"' : ""}/>`;
     s += `<circle cx="${pad}" cy="16" r="3.5" fill="var(--bg)" stroke="var(--wc)"/><circle cx="${w - pad}" cy="16" r="3.5" fill="var(--bg)" stroke="var(--wc)"/>`;
     c.events.forEach(([yr, , ref], i) => {
       const x = Math.max(pad, Math.min(w - pad, mx(A(yr))));
