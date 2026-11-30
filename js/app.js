@@ -176,7 +176,7 @@
 
   /* ───────────────────────── DOM ───────────────────────── */
   const stage = $("stage"), svg = $("timeline");
-  const g = { eras: $("gEras"), cursor: $("gCursor"), axis: $("gAxis"), rels: $("gRels"), life: $("gLife"), main: $("gMain"), books: $("gBooks"), events: $("gEvents"), dots: $("gDots"), tracks: $("gTracks"), lifeActs: $("gLifeActs") };
+  const g = { eras: $("gEras"), cursor: $("gCursor"), axis: $("gAxis"), rels: $("gRels"), life: $("gLife"), main: $("gMain"), books: $("gBooks"), events: $("gEvents"), dots: $("gDots"), lifeSel: $("gLifeSel"), tracks: $("gTracks"), lifeActs: $("gLifeActs") };
   const eraLabelBox = $("eraLabels");
   const tip = $("eventTip");
 
@@ -289,6 +289,8 @@
   const mainGlow = el("line", { class: "main-line-glow" }, g.main);
   const mainLine = el("line", { class: "main-line" }, g.main);
   const spanHl = el("line", { class: "span-hl", stroke: "var(--accent)" }, g.main);
+  // the selected person's lifespan, drawn whole above the names so other people's names never break it
+  const selLife = el("path", { class: "life is-hover life-sel" }, g.lifeSel);
 
   const evEls = EVENTS.map((ev) => {
     const t = A(ev.year);
@@ -542,16 +544,30 @@
   }
 
   /* A lifespan line starts after its own name, and is also cut wherever another person's name
-     sits on it (packing lets a short-lived person's name share a lane with a long line). */
+     sits on it (packing lets a short-lived person's name share a lane with a long line).
+     The selected person's line is the exception: it is drawn whole, above the names, and the
+     names it crosses fade back so the line reads unbroken from birth to death. */
   function cutLifeLines() {
     const byLane = new Map();
+    let selD = null;
     for (const d of dotEls) {
       if (!d.visible) continue;
+      if (d.c === hoverC) selD = d;
+      d.node.classList.remove("under-sel");
       if (!byLane.has(d.lane)) byLane.set(d.lane, []);
       byLane.get(d.lane).push(d);
     }
+    selLife.setAttribute("d", "");
     for (const ds of byLane.values()) {
       for (const d of ds) {
+        if (d === selD) {
+          const s = Math.min(d.xb + d.gap, d.xd), e = d.xd;
+          d.life.setAttribute("d", "");
+          selLife.classList.toggle("q-assumed", d.c.q[1] === "assumed");   // keep a dashed (assumed) end dashed
+          selLife.setAttribute("d", e - s > 0.5 ? `M${s},${d.y}H${e}` : "");
+          for (const o of ds) if (o !== d && o.xb + o.gap - 3 > s && o.xb - 8 < e) o.node.classList.add("under-sel");
+          continue;
+        }
         let segs = [[Math.min(d.xb + d.gap, d.xd), d.xd]];
         for (const o of ds) {
           if (o === d) continue;
