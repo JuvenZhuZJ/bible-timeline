@@ -595,7 +595,7 @@
   /* personal timelines (hover + pinned windows), juxtaposed under the main line */
   function renderTracks() {
     g.tracks.textContent = g.lifeActs.textContent = "";
-    const list = wins.filter((w) => !isBookW(w)).map((w) => ({ c: w.c, color: w.color }));
+    const list = wins.filter((w) => !isCardW(w)).map((w) => ({ c: w.c, color: w.color }));
     if (hoverC && !list.some((o) => o.c === hoverC)) list.push({ c: hoverC, color: "var(--accent)", hover: true });
     const fit = trackFit(list.length);
     while (list.length > fit.n) list.splice(list.findIndex((o) => o.c !== hoverC), 1);   // drop the oldest, keep the hover track
@@ -762,7 +762,7 @@
     cardTop = Infinity;
     if (!hoverC) return;
     const s = pStage.style, m = L.mobile ? 12 : 24, limit = bottomLimit();
-    const { n, step } = trackFit(wins.filter((w) => !isBookW(w)).length + (isPinned(hoverC) ? 0 : 1));
+    const { n, step } = trackFit(wins.filter((w) => !isCardW(w)).length + (isPinned(hoverC) ? 0 : 1));
     // under the last track and the hover track's event notes, or just under the track if the notes don't fit
     let top = Math.min(L.trackY0 + (n - 1) * step + 52, limit - CARD_SMALL());
     const small = limit - top < CARD_FULL();
@@ -809,16 +809,24 @@
     if (tipEv === ev && tip.classList.contains("show")) return;
     tipEv = ev;
     plainTip();
-    const pid = (window.EVENT_PLACES || {})[ev.id], pl = pid && window.BibleMap && BibleMap.place(pid);
-    const map = pl ? `<div class="et-map">${BibleMap.svg([{ id: pid }], { w: 252, h: 112, cls: "bm-tip", labels: false, minSpan: 7, label: pl.n })}<div class="et-place">${esc(pl.n)}${pl.s === "known" ? "" : `<span class="pl-s s-${pl.s}">${SURE[pl.s]}</span>`} ${gmapLink(pl)}</div></div>` : "";
-    const hist = ev.hist ? `<div class="et-hist">${HIST_TAG}</div><div class="et-src">${T("src", null, "Source: ")}${(ev.src || []).map(srcLink).join(I18.zh ? "；" : "; ")}</div>` : "";
-    const ref = ev.ref ? `<div class="et-ref">${ev.hist ? T("see", null, "See ") : ""}${Scripture.linkRefs(ev.ref)}</div>` : "";
-    tip.innerHTML = `<div class="et-year">${esc((ev.approx ? T("c.", null, "c. ") : "") + fmtYear(ev.year, true))}</div><div class="et-title">${esc(ev.title)}</div><div class="et-text">${esc(ev.text)}</div>${hist}${ref}${map}`;
+    const p = evParts(ev, 252, 112), touch = L.mobile || isTouch;
+    const hint = `<div class="et-hint">${esc(T(touch ? "bk.hint.tap" : "bk.hint.click", null, touch ? "Tap again to open its window" : "Click to open its window"))}</div>`;
+    tip.innerHTML = `<div class="et-year">${esc(p.year)}</div><div class="et-title">${esc(ev.title)}</div><div class="et-text">${esc(ev.text)}</div>${p.hist}${p.ref}${p.map}${hint}`;
     const x = Math.min(W - 150, Math.max(150, X(A(ev.year))));
     tip.style.left = x + "px";
     tip.style.top = Math.max(L.top, (y == null ? L.lineY - 26 : y - 14) - tip.offsetHeight) + "px";
     tip.classList.add("show", "live");
     evEls.forEach((o) => o.node.classList.toggle("active", o.ev === ev));
+  }
+  // an event's year, history tag with its sources, scriptures and locator map: for its card and its window
+  function evParts(ev, w, h) {
+    const pid = (window.EVENT_PLACES || {})[ev.id], pl = pid && window.BibleMap && BibleMap.place(pid);
+    return {
+      year: (ev.approx ? T("c.", null, "c. ") : "") + fmtYear(ev.year, true),
+      map: pl ? `<div class="et-map">${BibleMap.svg([{ id: pid }], { w, h, cls: "bm-tip", labels: false, minSpan: 7, label: pl.n })}<div class="et-place">${esc(pl.n)}${pl.s === "known" ? "" : `<span class="pl-s s-${pl.s}">${SURE[pl.s]}</span>`} ${gmapLink(pl)}</div></div>` : "",
+      hist: ev.hist ? `<div class="et-hist">${HIST_TAG}</div><div class="et-src">${T("src", null, "Source: ")}${(ev.src || []).map(srcLink).join(I18.zh ? "；" : "; ")}</div>` : "",
+      ref: ev.ref ? `<div class="et-ref">${ev.hist ? T("see", null, "See ") : ""}${Scripture.linkRefs(ev.ref)}</div>` : "",
+    };
   }
   function hideTip() {
     clearTimeout(tipTimer); tipEv = null; tip.classList.remove("show", "live");
@@ -837,7 +845,18 @@
   tip.addEventListener("focusout", (e) => { if (tipEv && !tip.contains(e.relatedTarget) && !(e.relatedTarget && e.relatedTarget.closest && e.relatedTarget.closest(".ev-node"))) hideTip(); });
   // a press inside the tooltip is not a timeline drag or tap, so its links get the click
   tip.addEventListener("pointerdown", (e) => e.stopPropagation());
-  g.events.addEventListener("keydown", (e) => { const n = e.target.closest(".ev-node"); if (n && e.key === "Enter") zoomToEvent(n.__ev); });
+  // a click or tap on an event's card (not on one of its links) opens the event's window; on a phone
+  // the card can cover the event's own dot, so this is how "tap again" reaches it
+  // (a press that starts and ends on the card, so the tap that opened the card does not count)
+  let tipPress = null;
+  tip.addEventListener("pointerdown", (e) => { tipPress = { id: e.pointerId, x: e.clientX, y: e.clientY }; });
+  tip.addEventListener("pointerup", (e) => {
+    const p = tipPress; tipPress = null;
+    const ev = tipEv && tipEv.subj && tipEv.subj.isEvent ? tipEv : null;
+    if (!ev || !p || p.id !== e.pointerId || Math.hypot(e.clientX - p.x, e.clientY - p.y) > 8 || e.target.closest("a, button")) return;
+    hideTip(); openWindow(ev.subj);
+  });
+  g.events.addEventListener("keydown", (e) => { const n = e.target.closest(".ev-node"); if (n && e.key === "Enter") { hideTip(); openWindow(n.__ev.subj); } });
   function zoomToEvent(ev) { animateTo(A(ev.year), Math.max(view.ppy * 1.8, TIER[1] * 1.6)); }
 
   /* major-activity dots on the personal lifespan tracks: hover (or tap) for the date and
@@ -936,8 +955,13 @@
   // each book line can open in a window like a person's: its subject has an id for links and notes
   for (const o of bookLines) o.subj = { id: "book-" + o.books[0].b, name: o.name, isBook: true, o };
   const BOOK_BY_ID = new Map(bookLines.map((o) => [o.subj.id, o.subj]));
-  const subjById = (id) => CHAR_BY_ID.get(id) || BOOK_BY_ID.get(id);
-  const isBookW = (w) => w.c.isBook;
+  // and so can each major event, with the id ev-<event id>
+  for (const ev of EVENTS) ev.subj = { id: "ev-" + ev.id, name: ev.title, isEvent: true, ev };
+  const EV_SUBJ = new Map(EVENTS.map((e) => [e.subj.id, e.subj]));
+  const subjById = (id) => CHAR_BY_ID.get(id) || BOOK_BY_ID.get(id) || EV_SUBJ.get(id);
+  const isPerson = (c) => !c.isBook && !c.isEvent;
+  const isCardW = (w) => !isPerson(w.c);   // a book's or an event's window: no lifespan track, no Places map
+  const cardSubjs = () => [...BOOK_BY_ID.values(), ...EV_SUBJ.values()];
 
   // "c. 1513 B.C.E.", "after 443 B.C.E.", "before 1000 B.C.E."
   function bookYear(q, y) {
@@ -1040,7 +1064,7 @@
   }
   function openBookDot(n) {
     const { e } = n.__bact;
-    if (e.ev) zoomToEvent(e.ev); else openActivity(e.c, e.k);
+    if (e.ev) openWindow(e.ev.subj); else openActivity(e.c, e.k);
   }
   tip.addEventListener("click", (e) => {
     const o = tipEv && tipEv.books ? tipEv : null;
@@ -1302,8 +1326,7 @@
       return;
     }
     if (ev) {
-      if (type === "mouse") zoomToEvent(ev.__ev);
-      else if (tipEv === ev.__ev) zoomToEvent(ev.__ev);
+      if (type === "mouse" || tipEv === ev.__ev) { hideTip(); openWindow(ev.__ev.subj); }
       else showTip(ev.__ev);
       return;
     }
@@ -1709,8 +1732,32 @@
       if (ev.ev) zoomToEvent(ev.ev); else openActivity(ev.c, ev.k);
     });
   }
+  /* a major event's window: its card kept open, like a book's, with a bookmark, notes and a link */
+  const EV_ICON = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.6" fill="currentColor"/></svg>';
+  const EV_ICON_H = '<svg viewBox="0 0 24 24"><rect x="5.5" y="5.5" width="13" height="13"/><rect x="10" y="10" width="4" height="4" fill="currentColor"/></svg>';
+  function eventWindowHTML(c) {
+    const ev = c.ev, p = evParts(ev, 340, 150);
+    const kind = ev.hist ? T("ev.kind.h", null, "Event from history") : T("legend.event", null, "Major event");
+    return `
+      <div class="win-head">
+        <div class="win-thumb bk-thumb">${ev.hist ? EV_ICON_H : EV_ICON}</div>
+        <div class="win-title"><div class="win-name">${esc(c.name)}</div><div class="win-dates"><span>${esc(kind)}</span> · <span>${esc(p.year)}</span></div></div>
+        ${winBtns(c)}
+      </div>
+      <div class="win-body">
+        <p class="win-summary">${esc(ev.text)}</p>
+        ${p.hist}${p.ref}${p.map}
+        <div class="win-h">${T("note.h", null, "My notes")}</div>
+        <div class="my-note">
+          <textarea rows="2" aria-label="${esc(T("note.aria", { name: c.name }, `My notes about ${c.name}`))}" placeholder="${esc(T("note.ph", { name: c.name }, `Write your own notes about ${c.name}…`))}">${esc(noteText(c))}</textarea>
+          <div class="mn-foot"><span class="mn-state"></span><span>${T("note.local", null, "Saved only in this browser")}</span></div>
+        </div>
+        ${ev.hist ? "" : `<div class="win-src">${esc(T("ev.src", null, "Scripture: New World Translation of the Holy Scriptures (Study Edition). Date: Insight on the Scriptures, “Chronology.”"))}</div>`}
+      </div>`;
+  }
   // the locate button: a person's lifespan, or a book on the band (turned on if it is off)
   function locateAny(c) {
+    if (c.isEvent) { zoomToEvent(c.ev); return; }
     if (!c.isBook) { locate(c); return; }
     if (!booksOn) setBooks(true);
     zoomToBook(c.o);
@@ -1727,7 +1774,8 @@
     node.setAttribute("aria-label", c.name);
     node.style.setProperty("--wc", color);
     if (c.isBook) node.classList.add("bk-win");
-    node.innerHTML = c.isBook ? bookWindowHTML(c) : windowHTML(c);
+    if (c.isEvent) node.classList.add("ev-win");
+    node.innerHTML = c.isBook ? bookWindowHTML(c) : c.isEvent ? eventWindowHTML(c) : windowHTML(c);
     winBox.appendChild(node);
 
     const n = wins.length;
@@ -2383,7 +2431,7 @@
   wireMapBox(mapW.body, mapFor);
 
   function syncMap() {
-    const open = wins.filter((w) => !w.minimized && !isBookW(w));
+    const open = wins.filter((w) => !w.minimized && !isCardW(w));
     const w = L.mobile ? null : focusedW && open.includes(focusedW) ? focusedW : open[open.length - 1];
     mapW.el.hidden = !w || mapW.min;
     mapChip.hidden = !w || !mapW.min;
@@ -2475,7 +2523,7 @@
     label: c.name, sub: c.events[k][1], tag: fmtYear(c.events[k][0]), y: c.events[k][0],
     go: () => { if (!inMode(c)) setShowMode("all"); locate(c, () => openActivity(c, k)); },
   });
-  const evRow = (ev) => ({ label: ev.title, sub: KIND.event, tag: fmtYear(ev.year), y: ev.year, go: () => zoomToEvent(ev), hist: ev.hist });
+  const evRow = (ev) => ({ label: ev.title, sub: KIND.event, tag: fmtYear(ev.year), y: ev.year, go: () => { openWindow(ev.subj); zoomToEvent(ev); }, hist: ev.hist });
   const bookOf = new Map(bookLines.flatMap((o) => o.books.map((bk) => [bk.b, o.subj])));
   const placeIds = Object.keys(window.BIBLE_PLACES || {});
   function verseRows(r) {
@@ -2617,7 +2665,7 @@
     packForce = true; requestRender();
   }
   const closeShow = () => { showBox.classList.remove("open"); showBtn.setAttribute("aria-expanded", "false"); };
-  const counts = { all: CHARS.length, key: CHARS.filter((c) => c.key || c.line).length, line: CHARS.filter((c) => c.line).length, mine: CHARS.filter(isStarred).length + [...BOOK_BY_ID.values()].filter(isStarred).length };
+  const counts = { all: CHARS.length, key: CHARS.filter((c) => c.key || c.line).length, line: CHARS.filter((c) => c.line).length, mine: CHARS.filter(isStarred).length + cardSubjs().filter(isStarred).length };
   showMenu.querySelectorAll("[data-mode]").forEach((b) => {
     b.querySelector(".sm-n").textContent = counts[b.dataset.mode].toLocaleString();
     b.addEventListener("click", () => { setShowMode(b.dataset.mode); closeShow(); });
@@ -2658,7 +2706,7 @@
      notes; both are saved in this browser only. "My bookmarks" in the People menu shows only the
      starred people, and "My notes and bookmarks" lists everything, with a download and a print. */
   const notesBox = $("notes");
-  const nMine = () => CHARS.filter(isStarred).length + [...BOOK_BY_ID.values()].filter(isStarred).length;
+  const nMine = () => CHARS.filter(isStarred).length + cardSubjs().filter(isStarred).length;
   function syncStars(c) {
     const on = isStarred(c);
     wins.filter((w) => w.c === c).forEach((w) => {
@@ -2696,14 +2744,15 @@
   // the people with a bookmark or a note, in timeline order
   // (people first, then the Bible books in the order they were completed)
   const noted = () => CHARS.filter((c) => NOTES[c.id]).sort((a, b) => a.tb - b.tb)
-    .concat([...BOOK_BY_ID.values()].filter((c) => NOTES[c.id]).sort((a, b) => a.o.d - b.o.d));
-  const yearsOf = (c) => c.isBook ? bookYears(c.o) : fmtRange(c);
+    .concat([...BOOK_BY_ID.values()].filter((c) => NOTES[c.id]).sort((a, b) => a.o.d - b.o.d))
+    .concat([...EV_SUBJ.values()].filter((c) => NOTES[c.id]).sort((a, b) => a.ev.year - b.ev.year));
+  const yearsOf = (c) => c.isBook ? bookYears(c.o) : c.isEvent ? fmtYear(c.ev.year, true) : fmtRange(c);
   function renderNotes() {
     const list = noted();
     $("notesList").innerHTML = list.length ? list.map((c) => `<li>
         <div class="nl-head"><button class="nl-name" data-id="${esc(c.id)}">${isStarred(c) ? `<span class="nl-star" aria-label="${esc(T("star.t", null, "Bookmark"))}">★</span>` : ""}${esc(c.name)}</button><span class="nl-years">${esc(yearsOf(c))}</span></div>
         ${noteText(c).trim() ? `<div class="nl-text">${esc(noteText(c).trim())}</div>` : ""}
-      </li>`).join("") : `<li class="nl-empty">${esc(T("notes.empty", null, "Nothing yet. Open a person’s or a Bible book’s window, then tap the star to bookmark it or write in “My notes”."))}</li>`;
+      </li>`).join("") : `<li class="nl-empty">${esc(T("notes.empty", null, "Nothing yet. Open a person’s, a Bible book’s or an event’s window, then tap the star to bookmark it or write in “My notes”."))}</li>`;
     $("notesCount").textContent = list.length ? T("notes.count", { n: list.length, s: nMine() }, `${list.length} saved · ${nMine()} bookmarked`) : "";
     $("notesDownload").disabled = $("notesPrint").disabled = !list.length;
   }
@@ -2713,7 +2762,7 @@
   notesBox.addEventListener("click", (e) => {
     if (e.target === notesBox) { closeNotes(); return; }
     const b = e.target.closest(".nl-name");
-    if (b) { const c = subjById(b.dataset.id); closeNotes(); if (!c.isBook && !inMode(c)) setShowMode("all"); openWindow(c); locateAny(c); }
+    if (b) { const c = subjById(b.dataset.id); closeNotes(); if (isPerson(c) && !inMode(c)) setShowMode("all"); openWindow(c); locateAny(c); }
   });
   $("notesOpen").addEventListener("click", openNotes);
   $("notesDownload").addEventListener("click", () => {
@@ -2805,7 +2854,7 @@
     if (isFinite(y)) view.t0 = A(Math.round(y)) - W / 2 / view.ppy;
     clampView();
     // someone hidden by this viewer's People filter would not show, so show everyone
-    if (people.some((c) => !c.isBook && !inMode(c))) setShowMode("all");
+    if (people.some((c) => isPerson(c) && !inMode(c))) setShowMode("all");
     people.forEach((c) => openWindow(c));
     if (people.length && !isFinite(y)) locateAny(people[people.length - 1]);
   }
