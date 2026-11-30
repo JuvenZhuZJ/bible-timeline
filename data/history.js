@@ -246,7 +246,7 @@ window.HISTORY_EVENTS = [
   { id: "h-rome-fire", year: 64, title: "Rome Burns", src: ["it-caesar"],
     text: "A great fire destroys about a quarter of Rome. Rumor blames Nero, and he shifts the blame to the Christians. Mass arrests and executions follow, the start of a wave of persecution by the Roman state.",
     zh: { title: "羅馬大火", text: "一場大火燒毀了羅馬城大約四分之一的地方。有傳言說是尼祿放的火，他就嫁禍給基督徒。許多基督徒被捕、處死，羅馬政府開始大規模迫害基督徒。" } },
-  { id: "h-revolt", year: 66, title: "Jewish Revolt; Rome Withdraws", src: ["it-jerusalem", "it-dagger", "w90"], ref: "Luke 21:20-22; Matthew 24:15, 16",
+  { id: "h-revolt-66", year: 66, title: "Jewish Revolt; Rome Withdraws", src: ["it-jerusalem", "it-dagger", "w90"], ref: "Luke 21:20-22; Matthew 24:15, 16",
     text: "The Jews rise against Rome, and rebels seize the fortress of Masada. Cestius Gallus brings Roman troops right up to the temple walls, then suddenly pulls back. Christians take the chance to flee, as Jesus told them, and many go to Pella across the Jordan.",
     zh: { title: "猶太人起義；羅馬撤軍", text: "猶太人起來反抗羅馬，叛軍佔領了梅察達要塞。紹塞斯·加盧斯率領羅馬軍隊一直推進到聖殿的外牆，卻突然撤兵。基督徒就照耶穌的吩咐趁機逃走，許多人逃到約旦河對岸的佩拉。" } },
   { id: "h-masada", year: 73, title: "Masada Falls", src: ["it-dagger", "w90"],
